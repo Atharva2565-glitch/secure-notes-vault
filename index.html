@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101418">
+    <meta name="description" content="Secure Notes Vault — notes encrypted in your browser with AES-256-GCM and PBKDF2. Your password never leaves the device, and neither does readable data.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23d4a017'/%3E%3Ctext x='32' y='45' font-family='monospace' font-size='30' font-weight='bold' text-anchor='middle' fill='%23161408'%3E%F0%9F%94%90%3C/text%3E%3C/svg%3E">
+    <title>Secure Notes Vault — Encrypted Notes in Your Browser</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+    <!-- ============ LOCK / SETUP SCREEN ============ -->
+    <main class="lock-shell" id="lockScreen">
+        <section class="lock-card" aria-label="Vault access">
+            <div class="lock-icon" id="lockIcon" aria-hidden="true">🔐</div>
+            <p class="eyebrow">Atharva's Secure Vault</p>
+            <h1 id="lockTitle">Create your vault</h1>
+            <p class="lock-sub" id="lockSub">Set a master password. Your notes will be encrypted with AES-256-GCM before they are ever stored — the password itself never leaves this device.</p>
+
+            <p class="crypto-error" id="cryptoError" hidden>WebCrypto is not available in this browser context. Please open this page over HTTPS (or localhost) in a modern browser.</p>
+
+            <!-- Setup (first run) -->
+            <form id="setupForm" novalidate>
+                <label>Master password *
+                    <span class="pw-row">
+                        <input id="setupPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+                        <button type="button" class="eye-btn" data-eye="setupPassword" aria-label="Show or hide password">Show</button>
+                    </span>
+                </label>
+                <div class="strength" aria-hidden="true"><span id="strengthFill"></span></div>
+                <p class="strength-text" id="strengthText">Use 12+ characters for a strong password.</p>
+                <label>Confirm password *
+                    <input id="setupConfirm" type="password" autocomplete="new-password" placeholder="Repeat the same password">
+                </label>
+                <label>Hint <span class="optional">(optional, stored unencrypted — never store the password itself)</span>
+                    <input id="setupHint" type="text" maxlength="80" placeholder="e.g. my dog's name + year">
+                </label>
+                <p class="form-error" id="setupError" hidden></p>
+                <button type="submit" class="btn primary big" id="setupBtn">Create Vault</button>
+                <p class="lock-warning">⚠️ Forgot this password? There is no reset and no backdoor — encrypted notes cannot be recovered. Export a backup once you're in.</p>
+            </form>
+
+            <!-- Unlock (returning) -->
+            <form id="unlockForm" novalidate hidden>
+                <p class="hint-box" id="hintBox" hidden></p>
+                <label>Master password
+                    <span class="pw-row">
+                        <input id="unlockPassword" type="password" autocomplete="current-password" placeholder="Enter your vault password">
+                        <button type="button" class="eye-btn" data-eye="unlockPassword" aria-label="Show or hide password">Show</button>
+                    </span>
+                </label>
+                <p class="form-error" id="unlockError" hidden></p>
+                <button type="submit" class="btn primary big" id="unlockBtn">Unlock Vault</button>
+            </form>
+
+            <div class="lock-alt">
+                <span>Moving devices?</span>
+                <label class="import-label">
+                    Import encrypted backup
+                    <input type="file" id="importFileLocked" accept="application/json,.json" hidden>
+                </label>
+            </div>
+
+            <p class="crypto-badges mono">AES-256-GCM &middot; PBKDF2-SHA256 &middot; 250,000 ROUNDS &middot; PER-NOTE IV</p>
+        </section>
+    </main>
+
+    <!-- ============ UNLOCKED APP ============ -->
+    <main class="app-shell" id="appScreen" hidden>
+        <header class="app-head">
+            <div class="brand">
+                <span class="brand-lock" aria-hidden="true">🔓</span>
+                <div>
+                    <p class="eyebrow small">Atharva's Secure Vault</p>
+                    <h1>Secure Notes</h1>
+                </div>
+            </div>
+            <div class="head-actions">
+                <span class="status-pill" id="statusPill">UNLOCKED</span>
+                <button class="btn ghost" id="exportBtn" type="button">Export backup</button>
+                <label class="btn ghost import-btn">
+                    Import backup
+                    <input type="file" id="importFileUnlocked" accept="application/json,.json" hidden>
+                </label>
+                <button class="btn ghost" id="settingsBtn" type="button">Settings</button>
+                <button class="btn primary" id="lockBtn" type="button">🔒 Lock now</button>
+            </div>
+        </header>
+
+        <div class="layout">
+            <section class="notes-pane card" aria-label="Your encrypted notes">
+                <div class="notes-tools">
+                    <input type="search" id="searchInput" placeholder="Search decrypted notes…" aria-label="Search notes">
+                    <select id="filterSelect" aria-label="Filter notes">
+                        <option value="all">All notes</option>
+                        <option value="fav">★ Favorites</option>
+                    </select>
+                </div>
+                <p class="notes-count" id="notesCount"></p>
+                <ul class="note-list" id="noteList"></ul>
+                <div class="empty-state" id="notesEmpty" hidden>
+                    <div class="empty-icon">📭</div>
+                    <h3 id="notesEmptyTitle">No notes yet</h3>
+                    <p id="notesEmptyText">Create your first encrypted note.</p>
+                </div>
+                <button class="btn primary big new-note-btn" id="newNoteBtn" type="button">+ New Note</button>
+            </section>
+
+            <section class="editor-pane card" aria-label="Note editor">
+                <div class="editor-empty" id="editorEmpty">
+                    <div class="empty-icon">🔏</div>
+                    <h3>Select a note</h3>
+                    <p>Pick a note on the left, or create a new one. Everything you save is encrypted before storage.</p>
+                </div>
+                <form id="editorForm" novalidate hidden>
+                    <label>Title
+                        <input id="noteTitle" type="text" maxlength="120" placeholder="Note title">
+                    </label>
+                    <label>Body
+                        <textarea id="noteBody" rows="11" placeholder="Write something private…"></textarea>
+                    </label>
+                    <div class="form-row">
+                        <label>Tags <span class="optional">(comma separated)</span>
+                            <input id="noteTags" type="text" maxlength="120" placeholder="personal, ideas">
+                        </label>
+                        <label class="fav-check">
+                            <input id="noteFavorite" type="checkbox">
+                            ★ Favorite
+                        </label>
+                    </div>
+                    <p class="word-count" id="wordCount"></p>
+                    <p class="note-dates" id="noteDates"></p>
+                    <div class="editor-actions">
+                        <button type="button" class="btn danger-ghost" id="deleteNoteBtn">Delete note</button>
+                        <span class="spacer"></span>
+                        <button type="button" class="btn ghost" id="cancelEditBtn">Cancel</button>
+                        <button type="submit" class="btn primary" id="saveNoteBtn">Save encrypted</button>
+                    </div>
+                </form>
+            </section>
+        </div>
+
+        <footer class="foot">
+            <span id="storageInfo"></span> · keys exist only in memory while unlocked · by
+            <a href="https://atharva2565-glitch.github.io/code-with-atharva-portfolio/">Atharva Suryawanshi</a>
+        </footer>
+    </main>
+
+    <!-- Settings modal -->
+    <div class="overlay" id="settingsModal" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            <button class="modal-close" id="settingsCloseBtn" type="button" aria-label="Close">&times;</button>
+            <h2 id="settingsTitle">Vault settings</h2>
+
+            <h3>Change password</h3>
+            <form id="changePwForm" novalidate>
+                <label>Current password
+                    <input id="currentPassword" type="password" autocomplete="current-password">
+                </label>
+                <label>New password
+                    <input id="newPassword" type="password" autocomplete="new-password" placeholder="At least 8 characters">
+                </label>
+                <div class="strength" aria-hidden="true"><span id="strengthFill2"></span></div>
+                <label>Confirm new password
+                    <input id="confirmNewPassword" type="password" autocomplete="new-password">
+                </label>
+                <p class="form-error" id="changePwError" hidden></p>
+                <button type="submit" class="btn primary">Change password &amp; re-encrypt</button>
+            </form>
+
+            <h3>Auto-lock</h3>
+            <label class="inline-label">Lock automatically after
+                <select id="autoLockSelect">
+                    <option value="0">Never</option>
+                    <option value="1">1 minute idle</option>
+                    <option value="3">3 minutes idle</option>
+                    <option value="5" selected>5 minutes idle</option>
+                    <option value="15">15 minutes idle</option>
+                </select>
+            </label>
+
+            <h3 class="danger-h">Danger zone</h3>
+            <p class="modal-note">Wipe this vault permanently — all encrypted notes and the password are destroyed. This cannot be undone (export a backup first if unsure).</p>
+            <button type="button" class="btn danger-solid" id="wipeBtn">Wipe vault</button>
+        </div>
+    </div>
+
+    <!-- Confirm modal -->
+    <div class="overlay" id="confirmModal" hidden>
+        <div class="modal small" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">
+            <h2 id="confirmTitle">Are you sure?</h2>
+            <p id="confirmText"></p>
+            <div class="modal-actions">
+                <button type="button" class="btn ghost" id="confirmCancelBtn">Cancel</button>
+                <button type="button" class="btn danger-solid" id="confirmYesBtn">Yes</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+    <script src="script.js"></script>
+</body>
+</html>
